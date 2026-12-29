@@ -129,6 +129,50 @@ def test_http_round_trip(tmp_path):
         server.server_close()
 
 
+def test_other_websites_cannot_write_or_read(tmp_path):
+    store = LabelStore(_sample(), "synthetic-a", tmp_path / "a.jsonl")
+    store.set("synthetic-0", True)
+    server = make_server(store, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    overwrite = json.dumps({"item_id": "synthetic-0", "label": False}).encode()
+
+    def status(path, data=None, **headers):
+        headers = {k.replace("_", "-"): v for k, v in headers.items()}
+        try:
+            return urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}", data, headers)).status
+        except urllib.error.HTTPError as err:
+            return err.code
+
+    try:
+        # What a browser lets another site send without asking the server first.
+        for ctype in ("text/plain", "text/plain; application/json",
+                      "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"):
+            assert status("/api/label", overwrite, Content_Type=ctype,
+                          Origin="https://evil.example") == 415
+        # JSON needs a preflight, which the server doesn't answer.
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/label", method="OPTIONS")
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req)
+        assert "Access-Control-Allow-Origin" not in err.value.headers
+        # DNS rebinding: the attacker's own domain resolves to 127.0.0.1.
+        for bad in (f"evil.example:{port}", "localhost.evil.example", "[bad"):
+            assert status("/api/label", overwrite, Content_Type="application/json",
+                          Host=bad) == 403
+            for path in ("/", "/api/state", "/export.jsonl"):
+                assert status(path, Host=bad) == 403
+        assert read_jsonl(tmp_path / "a.jsonl") == [{"item_id": "synthetic-0", "label": True}]
+        for good in (f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"):
+            assert status("/api/state", Host=good) == 200
+            assert status("/api/label", overwrite, Content_Type="application/json; charset=utf-8",
+                          Host=good) == 200
+        assert read_jsonl(tmp_path / "a.jsonl") == [{"item_id": "synthetic-0", "label": False}]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_cli_missing_sample(tmp_path):
     result = CliRunner().invoke(app, [
         "judge-label", "--annotator", "synthetic-a", "--sample", str(tmp_path / "none.jsonl"),

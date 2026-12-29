@@ -7,11 +7,16 @@ written immediately (atomically) to the annotator's JSONL in the format
 Blinding: only `id`, `metric`, `rubric`, `evidence` and `prompt` ever reach
 the browser; the judge verdict, model, prompt version, backend, pack and
 length information stay on the server.
+
+Other websites open in the same browser can't write labels or read items: a
+label must be sent as JSON (which browsers block across sites), and the Host
+must be localhost, an IP address or `--host` (stops DNS rebinding).
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import random
@@ -19,6 +24,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from membench.core.validation.labels import LabelsError, read_jsonl
 
@@ -156,7 +162,20 @@ def make_server(store: LabelStore, host: str = "127.0.0.1",
         def _json(self, code: int, obj) -> None:
             self._send(code, json.dumps(obj), "application/json")
 
+        def _host_ok(self) -> bool:
+            try:
+                name = urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+                if name in ("localhost", host.lower()):
+                    return True
+                ipaddress.ip_address(name)  # a rebinding attack needs a domain name
+                return True
+            except ValueError:
+                return False
+
         def do_GET(self) -> None:
+            if not self._host_ok():
+                self._json(403, {"error": "Host not allowed"})
+                return
             path = self.path.split("?", 1)[0]
             if path == "/":
                 self._send(200, PAGE, "text/html; charset=utf-8")
@@ -174,7 +193,14 @@ def make_server(store: LabelStore, host: str = "127.0.0.1",
                 self._json(404, {"error": "not found"})
                 return
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if not self._host_ok():
+                    self._json(403, {"error": "Host not allowed"})
+                    return
+                if self.headers.get_content_type() != "application/json":
+                    self._json(415, {"error": "Content-Type must be application/json"})
+                    return
+                body = json.loads(raw)
                 if not isinstance(body, dict):
                     raise LabelsError("body must be a JSON object")
                 store.set(body.get("item_id"), body.get("label"), body.get("note"))
