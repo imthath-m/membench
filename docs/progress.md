@@ -278,6 +278,7 @@ Status: done
 Status: done (labels + live tuning blocked)
 PR: #17
 - [x] `membench judge-label`: blind local browser labelling page, one annotator per run, saves each label immediately (`membench/core/validation/label_server.py`, `tests/test_judge_label.py`)
+- [x] Labelling page refuses other websites: labels must be sent as JSON, and the Host must be localhost, an IP address or `--host` (403/415 otherwise)
 - [x] Prompt-version registry: `PROMPT_BUILDERS`, `build_prompt(..., version)`, version in `JudgeCache.key` / `CachedJudge(prompt_version=)`; v1 text, default and cache keys unchanged
 - [x] `membench judge-tune`: seeded dev / held-out split stratified by metric; agreement per version × split × metric × length bucket; deltas; dev-only disagreements (`membench/core/validation/tune.py`, `tests/test_judge_tune.py`)
 - [x] Candidate prompt v2 (`PROMPT_BUILDERS["2"]`), not the default; text pinned by `tests/test_judge_prompt_v2.py`. Untested hypothesis: never run against a model
