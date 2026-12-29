@@ -3575,6 +3575,7 @@ dependencies = [
 [package.optional-dependencies]
 chroma = [
     { name = "chromadb" },
+    { name = "tokenizers" },
 ]
 cognee = [
     { name = "cognee" },
@@ -3619,6 +3620,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "tiktoken", marker = "extra == 'tokens'", specifier = ">=0.7" },
+    { name = "tokenizers", marker = "extra == 'chroma'", specifier = "<1" },
     { name = "typer", specifier = ">=0.12" },
     { name = "zep-cloud", marker = "extra == 'zep'", specifier = ">=4.1" },
 ]
